@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>每週一句挑戰 - 隨機掃描挑戰</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+        
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background-color: #f1f5f9;
+            touch-action: manipulation;
+            overflow-x: hidden;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        .game-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+            width: 100%;
+            max-width: 480px;
+            padding: 20px;
+        }
+
+        .camera-box {
+            background: #1e293b;
+            border-radius: 24px;
+            aspect-ratio: 1 / 1;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            border: 2px solid #334155;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            overflow: hidden;
+        }
+
+        .camera-box:active { transform: scale(0.9); }
+
+        .camera-box.completed {
+            background: #ffffff;
+            border-color: #e2e8f0;
+            cursor: default;
+        }
+
+        .lens {
+            width: 45%;
+            height: 45%;
+            border-radius: 50%;
+            background: radial-gradient(circle at 30% 30%, #475569, #020617);
+            border: 3px solid #64748b;
+            position: relative;
+        }
+
+        #video-container {
+            position: relative;
+            width: 280px;
+            height: 280px;
+            background: #000;
+            border-radius: 40px;
+            overflow: hidden;
+            box-shadow: 0 0 0 8px rgba(34, 197, 94, 0.2);
+        }
+
+        video { width: 100%; height: 100%; object-fit: cover; }
+
+        .scan-bar {
+            position: absolute;
+            width: 100%; height: 4px;
+            background: linear-gradient(to bottom, transparent, #22c55e, transparent);
+            box-shadow: 0 0 20px #22c55e;
+            top: 0; left: 0;
+            animation: scanMove 2.5s infinite ease-in-out;
+            z-index: 10;
+        }
+
+        @keyframes scanMove {
+            0%, 100% { top: 10%; }
+            50% { top: 85%; }
+        }
+
+        .earned-flower {
+            font-size: 2.8rem;
+            animation: flowerPop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+        }
+
+        @keyframes flowerPop {
+            0% { transform: scale(0) rotate(-15deg); opacity: 0; }
+            100% { transform: scale(1) rotate(0deg); opacity: 1; }
+        }
+
+        .confetti {
+            position: fixed;
+            width: 12px; height: 12px;
+            pointer-events: none;
+            z-index: 100;
+            border-radius: 3px;
+            animation: fall linear forwards;
+        }
+
+        @keyframes fall {
+            to { transform: translateY(110vh) rotate(960deg); opacity: 0; }
+        }
+
+        .btn-pulse {
+            animation: pulse 2s infinite;
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.7); }
+            70% { box-shadow: 0 0 0 15px rgba(59, 130, 246, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); }
+        }
+
+        #loginOverlay {
+            transition: opacity 0.5s ease-out, visibility 0.5s;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center pb-12">
+
+    <!-- 登入遮罩層 -->
+    <div id="loginOverlay" class="fixed inset-0 bg-slate-900 z-[100] flex items-center justify-center p-6">
+        <div class="bg-white rounded-[3rem] w-full max-w-sm p-10 text-center shadow-2xl">
+            <div class="text-6xl mb-6">👋</div>
+            <h2 class="text-3xl font-black text-slate-800 mb-2">歡迎挑戰</h2>
+            <p class="text-slate-500 mb-8 font-medium text-sm">輸入名字後開始，進度會自動儲存喔！</p>
+            
+            <input type="text" id="nameInput" placeholder="請輸入名字..." 
+                   class="w-full bg-slate-100 border-2 border-transparent focus:border-blue-500 focus:bg-white outline-none py-4 px-6 rounded-2xl text-xl font-bold mb-6 transition-all text-center">
+            
+            <button id="startBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-5 rounded-2xl text-2xl font-black shadow-xl shadow-blue-100 transition-all active:scale-95 flex items-center justify-center gap-2">
+                <span id="btnText">開始挑戰</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- 主內容區 -->
+    <div id="mainContent" class="hidden opacity-0 transition-opacity duration-700 flex flex-col items-center w-full">
+        <header class="text-center mt-10 mb-8 px-4">
+            <h1 class="text-4xl font-black text-slate-800 tracking-tight mb-2">📷 英語隨機挑戰</h1>
+            <p id="welcomeUser" class="text-blue-600 font-bold text-xl mb-1"></p>
+            <p class="text-slate-500 font-medium">掃描、唸讀、收集美麗小花！</p>
+        </header>
+
+        <div class="w-[90%] max-w-md bg-white rounded-[2.5rem] shadow-2xl shadow-slate-200/50 p-6 mb-6 flex justify-around items-center border border-slate-100">
+            <div class="text-center">
+                <p class="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1">完成進度</p>
+                <p id="score" class="text-3xl font-black text-blue-600">0 / 20</p>
+            </div>
+            <div class="h-12 w-px bg-slate-100"></div>
+            <div class="text-center">
+                <p class="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1">最近收集</p>
+                <div id="flowerSummary" class="text-3xl flex gap-1 h-9 items-center justify-center">🌱</div>
+            </div>
+        </div>
+
+        <div id="whackArea" class="game-grid">
+            <!-- 格子動態生成 -->
+        </div>
+    </div>
+
+    <!-- 掃描彈窗 -->
+    <div id="scanModal" class="fixed inset-0 bg-slate-900/95 hidden flex flex-col items-center justify-center p-6 z-50 backdrop-blur-2xl">
+        <div class="bg-white/10 p-1 rounded-full mb-8 border border-white/20">
+            <div id="scanHint" class="px-8 py-2 text-green-400 font-bold tracking-widest animate-pulse text-center text-sm">
+                請對準 QR CODE
+            </div>
+        </div>
+        <div id="video-container">
+            <div class="scan-bar"></div>
+            <video id="video" playsinline></video>
+            <canvas id="canvas" hidden></canvas>
+        </div>
+        <button id="closeScanBtn" class="mt-16 bg-white/10 text-white px-10 py-4 rounded-2xl font-bold transition-all">
+            取消掃描
+        </button>
+    </div>
+
+    <!-- 答題挑戰視窗 -->
+    <div id="modal" class="fixed inset-0 bg-slate-900/80 hidden flex items-center justify-center p-6 z-50 backdrop-blur-md">
+        <div class="bg-white rounded-[3rem] w-full max-sm p-10 text-center shadow-2xl relative overflow-hidden">
+            <div class="absolute top-0 left-0 w-full h-3 bg-blue-500"></div>
+            <div class="flex justify-between items-center mb-6">
+                <h2 class="text-xs font-black text-slate-400 uppercase tracking-widest text-left">辨識成功</h2>
+                <button id="audioBtn" class="bg-blue-50 hover:bg-blue-100 px-4 py-2 rounded-full transition-colors flex items-center gap-2 text-blue-600 font-bold text-xs">
+                    <span>🔊 播放示範音</span>
+                </button>
+            </div>
+            <div id="questionText" class="text-3xl font-black text-slate-800 mb-10 p-10 rounded-[2.5rem] bg-slate-50 border-2 border-slate-100 leading-tight">
+                Loading...
+            </div>
+            <div id="feedbackIcon" class="text-8xl mb-8 h-28 flex items-center justify-center">🎤</div>
+            <p id="feedbackMsg" class="text-slate-500 mb-10 font-bold text-base h-6">點擊按鈕後開始唸讀</p>
+            <button id="voiceBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white py-6 rounded-[1.8rem] text-2xl font-black shadow-xl shadow-blue-200 transition-all active:scale-95 flex items-center justify-center gap-3 btn-pulse">
+                <span>點擊我開始唸</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- 通關勝利視窗 -->
+    <div id="winModal" class="fixed inset-0 bg-blue-600 hidden flex items-center justify-center p-6 z-50">
+        <div class="text-center text-white">
+            <div class="text-[10rem] mb-10 animate-bounce">🏆</div>
+            <h2 class="text-6xl font-black mb-6">太棒了！</h2>
+            <p id="winMessage" class="text-2xl mb-16 opacity-80 font-medium tracking-wide"></p>
+            <button onclick="location.reload()" class="bg-white text-blue-600 px-20 py-6 rounded-[2rem] text-3xl font-black shadow-2xl active:scale-95 transition-transform">
+                再次挑戰
+            </button>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, collection } from "https://www.gstatic.com/firebasejs/11.1.0/firebase-firestore.js";
+
+        // Firebase 初始化 (由環境自動提供)
+        const firebaseConfig = JSON.parse(__firebase_config);
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'english-qr-challenge';
+
+        const flowerIcons = ['🌸', '🌻', '🌹', '🌷', '🌼', '🌺', '🏵️', '🍀', '🍎', '⭐'];
+        const questionData = [
+            { id: 0, code: "itsnicetomeetyou", title: "It’s nice to meet you！", audio: "It’s nice to meet you！.mp3", completed: false },
+            { id: 1, code: "hereyouare", title: "Here you are.", audio: "Here you are..mp3", completed: false },
+            { id: 2, code: "happylanternfestival", title: "Happy Lantern Festival.", audio: "Happy Lantern Festival..mp3", completed: false },
+            { id: 3, code: "openthedoor", title: "Open the door.", audio: "Open the door..mp3", completed: false },
+            { id: 4, code: "closethewindow", title: "Close the window.", audio: "Close the window..mp3", completed: false },
+            { id: 5, code: "takeoutyourbook", title: "Take out your book.", audio: "Take out your book..mp3", completed: false },
+            { id: 6, code: "happychildrensday", title: "Happy Children’s Day.", audio: "Happy Children’s Day..mp3", completed: false },
+            { id: 7, code: "happyeaster", title: "Happy Easter.", audio: "Happy Easter..mp3", completed: false },
+            { id: 8, code: "putawayyourbook", title: "Put away your book.", audio: "Put away your book..mp3", completed: false },
+            { id: 9, code: "raiseyourhand", title: "Raise your hand.", audio: "Raise your hand..mp3", completed: false },
+            { id: 10, code: "putdownyourhand", title: "Put down your hand.", audio: "Put down your hand..mp3", completed: false },
+            { id: 11, code: "gobacktoyourseat", title: "Go back to your seat.", audio: "Go back to your seat..mp3", completed: false },
+            { id: 12, code: "thatsright", title: "That’s right.", audio: "That’s right..mp3", completed: false },
+            { id: 13, code: "hurryup", title: "Hurry up.", audio: "Hurry up..mp3", completed: false },
+            { id: 14, code: "tryagain", title: "Try again", audio: "Try again.mp3", completed: false },
+            { id: 15, code: "turnoffthelight", title: "Turn off the light.", audio: "Turn off the light..mp3", completed: false },
+            { id: 16, code: "dontworry", title: "Don’t worry.", audio: "Don’t worry..mp3", completed: false },
+            { id: 17, code: "happydragonboatfestival", title: "Happy Dragon Boat Festival.", audio: "Happy Dragon Boat Festival..mp3", completed: false },
+            { id: 18, code: "caniborrowyourpen", title: "Can I borrow your pen?", audio: "Can I borrow your pen.mp3", completed: false },
+            { id: 19, code: "whatswrong", title: "What’s wrong?", audio: "What’s wrong.mp3", completed: false }
+        ];
+
+        let currentUser = null;
+        let userName = "";
+        let score = 0;
+        let currentMatch = null;
+        let recognition = null;
+        let videoStream = null;
+        let scanning = false;
+        let completedFlowers = [];
+
+        const video = document.getElementById('video');
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        // 核心流程：登入挑戰
+        document.getElementById('startBtn').onclick = async () => {
+            const input = document.getElementById('nameInput');
+            if (input.value.trim() === "") {
+                input.classList.add('border-red-500');
+                setTimeout(() => input.classList.remove('border-red-500'), 1000);
+                return;
+            }
+            
+            document.getElementById('startBtn').disabled = true;
+            document.getElementById('btnText').innerText = "連線中...";
+
+            userName = input.value.trim();
+            
+            try {
+                // 1. 執行身分驗證 (Rule 3)
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                
+                // 身分驗證完成後會觸發 onAuthStateChanged
+            } catch (err) {
+                alert("伺服器連接失敗，請稍後再試。");
+                document.getElementById('startBtn').disabled = false;
+                document.getElementById('btnText').innerText = "開始挑戰";
+            }
+        };
+
+        // 追蹤身分狀態並載入資料
+        onAuthStateChanged(auth, async (user) => {
+            if (user) {
+                currentUser = user;
+                // 2. 載入雲端資料 (Rule 1)
+                const userId = user.uid;
+                const progressRef = doc(db, 'artifacts', appId, 'users', userId, 'progress', 'current');
+                
+                try {
+                    const docSnap = await getDoc(progressRef);
+                    if (docSnap.exists()) {
+                        const data = docSnap.data();
+                        // 載入已存進度
+                        completedFlowers = data.flowers || [];
+                        userName = data.userName || userName;
+                        
+                        // 更新 questionData 狀態
+                        data.completedIds?.forEach(id => {
+                            const q = questionData.find(item => item.id === id);
+                            if (q) q.completed = true;
+                        });
+                        score = completedFlowers.length;
+                    }
+                } catch (e) { console.error("Error fetching progress:", e); }
+
+                // 進入遊戲畫面
+                document.getElementById('loginOverlay').style.opacity = "0";
+                setTimeout(() => {
+                    document.getElementById('loginOverlay').style.visibility = "hidden";
+                    document.getElementById('mainContent').classList.remove('hidden');
+                    setTimeout(() => {
+                        document.getElementById('mainContent').classList.add('opacity-100');
+                        document.getElementById('welcomeUser').innerText = `你好，${userName}！`;
+                        updateUI();
+                        initGrid();
+                    }, 50);
+                }, 500);
+            }
+        });
+
+        // 儲存進度至雲端 (Rule 1)
+        async function saveProgress() {
+            if (!currentUser) return;
+            const userId = currentUser.uid;
+            const progressRef = doc(db, 'artifacts', appId, 'users', userId, 'progress', 'current');
+            
+            const completedIds = questionData.filter(q => q.completed).map(q => q.id);
+            
+            try {
+                await setDoc(progressRef, {
+                    userName: userName,
+                    flowers: completedFlowers,
+                    completedIds: completedIds,
+                    lastUpdate: Date.now()
+                });
+            } catch (e) {
+                console.error("Save failed:", e);
+            }
+        }
+
+        function initGrid() {
+            const whackArea = document.getElementById('whackArea');
+            whackArea.innerHTML = '';
+            for (let i = 0; i < 20; i++) {
+                const box = document.createElement('div');
+                const q = questionData[i];
+                box.className = `camera-box ${q.completed ? 'completed border-transparent shadow-none' : 'shadow-xl'}`;
+                
+                if (q.completed) {
+                    // 如果這題已完成，顯示對應的小花（依序對應）
+                    const flowerIdx = questionData.filter((item, idx) => idx <= i && item.completed).length - 1;
+                    box.innerHTML = `<div class="earned-flower">${completedFlowers[flowerIdx] || '🌸'}</div>`;
+                } else {
+                    box.innerHTML = '<div class="lens"></div>';
+                    box.onclick = () => startRealScan();
+                }
+                whackArea.appendChild(box);
+            }
+        }
+
+        function updateUI() {
+            document.getElementById('score').innerText = `${score} / 20`;
+            document.getElementById('flowerSummary').innerText = completedFlowers.length > 0 ? completedFlowers.slice(-3).join('') : '🌱';
+        }
+
+        // --- 掃描與答題邏輯 (保持原有功能) ---
+
+        async function startRealScan() {
+            try {
+                videoStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+                video.srcObject = videoStream;
+                video.play();
+                document.getElementById('scanModal').classList.remove('hidden');
+                scanning = true;
+                requestAnimationFrame(scanTick);
+            } catch (err) { alert("請允許使用相機權限。"); }
+        }
+
+        function scanTick() {
+            if (!scanning) return;
+            if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                canvas.height = video.videoHeight;
+                canvas.width = video.videoWidth;
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                const code = jsQR(imageData.data, imageData.width, imageData.height);
+                if (code) {
+                    const raw = code.data.toLowerCase().replace(/[^a-z0-9]/g, '');
+                    const foundQ = questionData.find(q => {
+                        const target = q.code.toLowerCase().replace(/[^a-z0-9]/g, '');
+                        return raw.includes(target) || target.includes(raw);
+                    });
+                    if (foundQ && !foundQ.completed) {
+                        currentMatch = foundQ;
+                        stopCamera();
+                        openQuestionModal();
+                        return;
+                    }
+                }
+            }
+            requestAnimationFrame(scanTick);
+        }
+
+        function stopCamera() {
+            scanning = false;
+            if (videoStream) videoStream.getTracks().forEach(t => t.stop());
+            document.getElementById('scanModal').classList.add('hidden');
+        }
+
+        document.getElementById('closeScanBtn').onclick = stopCamera;
+
+        function openQuestionModal() {
+            document.getElementById('questionText').innerText = currentMatch.title;
+            document.getElementById('feedbackMsg').innerText = "點擊按鈕，開始唸出英文句子。";
+            document.getElementById('feedbackIcon').innerText = "🎤";
+            document.getElementById('modal').classList.remove('hidden');
+            setTimeout(playDemoAudio, 600);
+        }
+
+        function playDemoAudio() {
+            if (!currentMatch) return;
+            const audio = new Audio(currentMatch.audio);
+            audio.play().catch(() => {
+                window.speechSynthesis.cancel();
+                const msg = new SpeechSynthesisUtterance(currentMatch.title);
+                msg.lang = 'en-US';
+                msg.rate = 0.8;
+                window.speechSynthesis.speak(msg);
+            });
+        }
+
+        document.getElementById('audioBtn').onclick = playDemoAudio;
+
+        // 語音辨識
+        if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+            const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+            recognition = new SpeechRec();
+            recognition.lang = 'en-US';
+            recognition.onresult = (e) => checkAnswer(e.results[0][0].transcript);
+            recognition.onend = () => setMicStatus(false);
+            recognition.onerror = () => setMicStatus(false);
+        }
+
+        document.getElementById('voiceBtn').onclick = () => {
+            if (!recognition) return;
+            setMicStatus(true);
+            recognition.start();
+        };
+
+        function checkAnswer(saidText) {
+            const target = currentMatch.title.toLowerCase().replace(/[^a-z]/g, '');
+            const said = saidText.toLowerCase().replace(/[^a-z]/g, '');
+            if (said.includes(target) || target.includes(said) || (said.length > 2 && target.startsWith(said.substring(0,3)))) {
+                handleSuccess();
+            } else {
+                document.getElementById('feedbackMsg').innerText = `聽起來像 "${saidText}"，再試一次！`;
+                document.getElementById('feedbackIcon').innerText = "❌";
+            }
+        }
+
+        async function handleSuccess() {
+            const flower = flowerIcons[Math.floor(Math.random() * flowerIcons.length)];
+            document.getElementById('feedbackIcon').innerText = flower;
+            document.getElementById('feedbackMsg').innerText = "挑戰成功！進度已儲存。";
+            createConfetti(40);
+            
+            currentMatch.completed = true;
+            completedFlowers.push(flower);
+            score++;
+            
+            // 立即儲存至雲端
+            await saveProgress();
+            
+            setTimeout(() => {
+                updateUI();
+                document.getElementById('modal').classList.add('hidden');
+                initGrid();
+                if (score >= 20) {
+                    document.getElementById('winMessage').innerText = `${userName}，你種滿了 20 朵小花！`;
+                    document.getElementById('winModal').classList.remove('hidden');
+                }
+            }, 2000);
+        }
+
+        function setMicStatus(active) {
+            const btn = document.getElementById('voiceBtn');
+            btn.innerHTML = active ? "正在聆聽中..." : "<span>點擊我開始唸</span>";
+            btn.classList.toggle('bg-red-500', active);
+            btn.classList.toggle('bg-blue-600', !active);
+        }
+
+        function createConfetti(count) {
+            const colors = ['#3b82f6', '#22c55e', '#f59e0b', '#ef4444'];
+            for (let i = 0; i < count; i++) {
+                const c = document.createElement('div');
+                c.className = 'confetti';
+                c.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+                c.style.left = Math.random() * 100 + 'vw';
+                c.style.top = '-20px';
+                c.style.width = (Math.random() * 8 + 8) + 'px';
+                c.style.height = c.style.width;
+                c.style.animationDuration = (Math.random() * 2 + 2) + 's';
+                document.body.appendChild(c);
+                setTimeout(() => c.remove(), 4000);
+            }
+        }
+    </script>
+</body>
+</html>
